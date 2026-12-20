@@ -1,0 +1,1984 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>USGS QuakeML Fault Motion Animator</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    html[data-theme="dark"] {
+      color-scheme: dark;
+      --background: #0b0f17;
+      --content: #111827;
+      --card: #131a26;
+      --border: #243044;
+      --card-border: #243044;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --placeholder: #64748b;
+      --code-foreground: #7dd3fc;
+      --primary: #38bdf8;
+      --primary-foreground: #082f49;
+      --success: #34d399;
+      --warning: #fbbf24;
+      --error: #f87171;
+      --chart-1: #38bdf8;
+      --chart-2: #f97316;
+    }
+    html[data-theme="light"] {
+      color-scheme: light;
+      --background: #f8fafc;
+      --content: #f1f5f9;
+      --card: #ffffff;
+      --border: #cbd5e1;
+      --card-border: #cbd5e1;
+      --foreground: #0f172a;
+      --muted-foreground: #475569;
+      --placeholder: #94a3b8;
+      --code-foreground: #0369a1;
+      --primary: #0284c7;
+      --primary-foreground: #ffffff;
+      --success: #059669;
+      --warning: #d97706;
+      --error: #dc2626;
+      --chart-1: #2563eb;
+      --chart-2: #ea580c;
+    }
+    canvas {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .seg-btn[aria-pressed="true"] {
+      background-color: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+    }
+    .seg-btn[aria-pressed="false"] {
+      background-color: transparent;
+      color: var(--muted-foreground);
+      border-color: var(--border);
+    }
+    .seg-btn[aria-pressed="false"]:hover {
+      color: var(--foreground);
+      background-color: var(--content);
+    }
+    .drop-active {
+      outline: 2px dashed var(--primary);
+      outline-offset: -4px;
+      background-color: color-mix(in srgb, var(--primary) 8%, var(--card));
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="max-w-7xl mx-auto px-3 sm:px-6 py-4 space-y-4">
+    <!-- Header -->
+    <header class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
+      <div class="min-w-0">
+        <h1 class="text-lg font-semibold tracking-tight text-[var(--foreground)] leading-snug">
+          USGS Fault Motion Animator
+        </h1>
+        <p class="text-xs text-[var(--muted-foreground)]">
+          Paste or drop any USGS QuakeML moment tensor or focal mechanism XML
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <span class="text-[var(--muted-foreground)] hidden sm:inline">Examples:</span>
+        <button id="presetMtBtn" type="button" class="px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--content)] text-[var(--foreground)] font-medium transition-colors cursor-pointer">
+          us7000u727 · M 7.1 (MT)
+        </button>
+        <button id="presetFmBtn" type="button" class="px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--content)] text-[var(--foreground)] font-medium transition-colors cursor-pointer">
+          nc75480661 · M 3.8 (FM)
+        </button>
+        <label class="px-2.5 py-1.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 font-medium transition-opacity cursor-pointer inline-flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 10.5V2.5"></path>
+            <path d="M4.8 5.7 8 2.5l3.2 3.2"></path>
+            <path d="M2.5 11.5v1.3A1.2 1.2 0 0 0 3.7 14h8.6a1.2 1.2 0 0 0 1.2-1.2v-1.3"></path>
+          </svg>
+          Upload XML
+          <input id="fileInput" type="file" accept=".xml,.quakeml,text/xml,application/xml" class="sr-only" />
+        </label>
+        <button
+          id="themeToggleBtn"
+          type="button"
+          aria-pressed="true"
+          aria-label="Switch to light mode"
+          title="Toggle dark / light mode"
+          class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--content)] text-[var(--foreground)] font-medium transition-colors cursor-pointer"
+        >
+          <svg id="themeIcon" class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M13.5 9.8A5.5 5.5 0 0 1 6.2 2.5a5.5 5.5 0 1 0 7.3 7.3z"></path>
+          </svg>
+          <span id="themeLabel">Dark</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Grid -->
+    <main class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      <!-- Left Stage: 3D Animation + XML Input -->
+      <div class="lg:col-span-8 space-y-4 min-w-0">
+        <!-- 3D Viewport Card -->
+        <section class="bg-[var(--card)] border border-[var(--border)] rounded-lg overflow-hidden">
+          <!-- Toolbar -->
+          <div class="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-[var(--border)] text-xs">
+            <button
+              id="playBtn"
+              type="button"
+              aria-pressed="true"
+              aria-label="Pause animation"
+              class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:bg-[var(--content)] transition-colors cursor-pointer font-medium shrink-0"
+            >
+              <svg id="playIcon" class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <rect x="3" y="2.5" width="3.5" height="11" rx="0.8"></rect>
+                <rect x="9.5" y="2.5" width="3.5" height="11" rx="0.8"></rect>
+              </svg>
+              <span id="playLabel">Pause</span>
+            </button>
+
+            <div class="inline-flex rounded overflow-hidden shrink-0" role="group" aria-label="Active nodal plane">
+              <button id="np1Btn" type="button" aria-pressed="true" class="seg-btn px-2.5 py-1 border rounded-l transition-colors cursor-pointer font-medium">
+                Plane 1
+              </button>
+              <button id="np2Btn" type="button" aria-pressed="false" class="seg-btn px-2.5 py-1 border border-l-0 rounded-r transition-colors cursor-pointer font-medium">
+                Plane 2
+              </button>
+            </div>
+
+            <select id="mechSelect" aria-label="Select focal mechanism solution" class="hidden px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] max-w-[190px] cursor-pointer"></select>
+
+            <label class="flex items-center gap-2 flex-1 min-w-[140px] text-[var(--muted-foreground)]">
+              <span class="sr-only">Slip progress percentage</span>
+              <input id="slipSlider" type="range" min="0" max="100" step="0.5" value="0" class="w-full accent-[var(--primary)] cursor-pointer" />
+              <span id="progressReadout" class="font-mono tabular-nums text-[var(--foreground)] w-10 text-right shrink-0">0%</span>
+            </label>
+
+            <button id="speedBtn" type="button" aria-label="Cycle playback speed" class="px-2 py-1 rounded border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] font-mono tabular-nums transition-colors cursor-pointer shrink-0">
+              1×
+            </button>
+
+            <button id="axesBtn" type="button" aria-pressed="true" title="Toggle P/T/N axes" class="seg-btn px-2 py-1 rounded border transition-colors cursor-pointer font-medium shrink-0">
+              Axes
+            </button>
+
+            <button id="resetViewBtn" type="button" aria-label="Reset camera view" title="Reset camera" class="p-1 rounded border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors cursor-pointer shrink-0">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2.5 8a5.5 5.5 0 1 1 1.6 3.9"></path>
+                <path d="M2.5 4.5V8H6"></path>
+              </svg>
+            </button>
+          </div>
+
+          <!-- Canvas Stage -->
+          <div class="relative">
+            <canvas id="sceneCanvas" class="block w-full h-[310px] sm:h-[420px] cursor-grab active:cursor-grabbing" aria-label="Interactive 3D fault block slip animation. Drag to rotate, scroll to zoom."></canvas>
+
+            <div class="pointer-events-none absolute top-3 left-3 flex flex-wrap items-center gap-2 text-xs">
+              <span id="planeBadge" class="px-2 py-1 rounded bg-[var(--card)]/90 border border-[var(--border)] text-[var(--foreground)] font-medium">
+                NP1 · Normal-oblique
+              </span>
+              <span id="sourceBadge" class="px-2 py-1 rounded bg-[var(--card)]/90 border border-[var(--border)] text-[var(--muted-foreground)]">
+                Moment Tensor
+              </span>
+            </div>
+
+            <div class="pointer-events-none absolute bottom-2.5 left-3 right-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
+              <span>Drag to orbit · Scroll to zoom</span>
+              <span id="activeSdrBadge" class="font-mono tabular-nums text-[var(--foreground)] bg-[var(--card)]/80 px-1.5 py-0.5 rounded border border-[var(--border)]">
+                248.4° / 85.5° / −125.6°
+              </span>
+            </div>
+          </div>
+
+          <!-- Block Color & Motion Key -->
+          <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-3 py-2 border-t border-[var(--border)] text-xs text-[var(--muted-foreground)] bg-[var(--content)]/40">
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span class="inline-flex items-center gap-1.5">
+                <span id="hwSwatch" class="inline-block w-2.5 h-2.5 rounded-sm border border-[var(--border)]"></span>
+                <span id="hwKeyText" class="text-[var(--foreground)]">Hanging wall</span>
+              </span>
+              <span class="inline-flex items-center gap-1.5">
+                <span id="fwSwatch" class="inline-block w-2.5 h-2.5 rounded-sm border border-[var(--border)]"></span>
+                <span id="fwKeyText" class="text-[var(--foreground)]">Footwall</span>
+              </span>
+              <span class="inline-flex items-center gap-1.5">
+                <span class="inline-block w-4 border-t border-dashed border-[var(--foreground)]/70"></span>
+                Initial marker
+              </span>
+            </div>
+            <span class="font-mono tabular-nums">Constant-speed slip (scale exaggerated)</span>
+          </div>
+        </section>
+
+        <!-- XML Input Panel -->
+        <section id="dropZone" class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3 sm:p-4 space-y-2.5 transition-colors">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold text-[var(--foreground)]">QuakeML XML Input</h2>
+              <p class="text-xs text-[var(--muted-foreground)]">
+                Accepts full USGS <code class="font-mono text-[var(--code-foreground)]">quakeml.xml</code> files, or pasted <code class="font-mono text-[var(--code-foreground)]">&lt;focalMechanism&gt;</code>, <code class="font-mono text-[var(--code-foreground)]">&lt;nodalPlanes&gt;</code>, or <code class="font-mono text-[var(--code-foreground)]">&lt;tensor&gt;</code> snippets. Drop a file anywhere in this box.
+              </p>
+            </div>
+            <span id="parseStatus" class="text-xs px-2 py-1 rounded border border-[var(--border)] font-medium text-[var(--success)]">
+              Loaded: us7000u727
+            </span>
+          </div>
+
+          <textarea
+            id="xmlInput"
+            rows="6"
+            spellcheck="false"
+            placeholder="Paste USGS QuakeML moment tensor or focal mechanism XML here..."
+            class="w-full font-mono text-xs leading-relaxed p-2.5 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] placeholder:text-[var(--placeholder)] focus:outline-none focus:ring-1 focus:ring-[var(--primary)] resize-y"
+          ></textarea>
+
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <button id="parseBtn" type="button" class="px-3 py-1.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 text-xs font-medium transition-opacity cursor-pointer">
+                Parse &amp; Animate
+              </button>
+              <button id="clearBtn" type="button" class="px-2.5 py-1.5 rounded border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] text-xs font-medium transition-colors cursor-pointer">
+                Clear
+              </button>
+            </div>
+            <span id="parseNote" class="text-xs text-[var(--muted-foreground)]"></span>
+          </div>
+
+          <div id="parseError" role="alert" class="hidden text-xs px-3 py-2 rounded border border-[var(--error)]/40 bg-[var(--error)]/10 text-[var(--error)]"></div>
+        </section>
+      </div>
+
+      <!-- Right Inspector Column -->
+      <aside class="lg:col-span-4 space-y-4 min-w-0">
+        <!-- Focal Mechanism Beachball -->
+        <section class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3 sm:p-4 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold text-[var(--foreground)]">Focal Sphere</h2>
+            <span id="bbModeBadge" class="text-xs text-[var(--muted-foreground)] font-mono">Full MT</span>
+          </div>
+          <div class="flex justify-center">
+            <canvas id="beachballCanvas" class="block w-[200px] h-[200px] sm:w-[224px] sm:h-[224px]" aria-label="Lower-hemisphere equal-area beachball projection"></canvas>
+          </div>
+          <div class="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-[var(--muted-foreground)]">
+            <span class="inline-flex items-center gap-1.5">
+              <span class="inline-block w-2.5 h-2.5 rounded-full bg-[var(--primary)]"></span>
+              T · compressional (out)
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="inline-block w-2.5 h-2.5 rounded-full border border-[var(--foreground)] bg-transparent"></span>
+              P · dilatational (in)
+            </span>
+          </div>
+          <p id="bbCaveat" class="hidden text-xs text-[var(--muted-foreground)] text-center pt-1 border-t border-[var(--border)]"></p>
+        </section>
+
+        <!-- Event & Nodal Planes -->
+        <section class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3 sm:p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold text-[var(--foreground)]">Fault Solution</h2>
+            <span id="eventIdLabel" class="text-xs font-mono text-[var(--muted-foreground)]">us7000u727</span>
+          </div>
+
+          <!-- Event metadata grid -->
+          <dl id="metaGrid" class="grid grid-cols-2 gap-x-3 gap-y-2 text-xs pb-3 border-b border-[var(--border)]"></dl>
+
+          <!-- Clickable NP1 vs NP2 comparison -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs text-[var(--muted-foreground)]">
+              <span class="font-medium text-[var(--foreground)]">Nodal Planes</span>
+              <span>Click to switch</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs border-collapse">
+                <thead>
+                  <tr class="text-[var(--muted-foreground)] border-b border-[var(--border)]">
+                    <th class="text-left font-medium py-1 pr-2">Plane</th>
+                    <th class="text-right font-medium py-1 px-1">Strike</th>
+                    <th class="text-right font-medium py-1 px-1">Dip</th>
+                    <th class="text-right font-medium py-1 pl-1">Rake</th>
+                  </tr>
+                </thead>
+                <tbody id="planeTableBody" class="font-mono tabular-nums"></tbody>
+              </table>
+            </div>
+            <p id="planeSenseNote" class="text-xs text-[var(--muted-foreground)] pt-0.5"></p>
+          </div>
+
+          <!-- Principal Axes -->
+          <div class="space-y-1.5 pt-2 border-t border-[var(--border)]">
+            <div class="text-xs font-medium text-[var(--foreground)]">Principal Axes</div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs border-collapse">
+                <thead>
+                  <tr class="text-[var(--muted-foreground)] border-b border-[var(--border)]">
+                    <th class="text-left font-medium py-1 pr-2">Axis</th>
+                    <th class="text-right font-medium py-1 px-1">Az</th>
+                    <th class="text-right font-medium py-1 px-1">Plunge</th>
+                    <th class="text-right font-medium py-1 pl-1">Length</th>
+                  </tr>
+                </thead>
+                <tbody id="axesTableBody" class="font-mono tabular-nums"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- Moment Tensor Matrix -->
+        <section class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3 sm:p-4 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold text-[var(--foreground)]">Moment Tensor</h2>
+            <span id="tensorUnitsLabel" class="text-xs text-[var(--muted-foreground)] font-mono">r, θ, φ (N·m)</span>
+          </div>
+          <div id="tensorGrid" class="grid grid-cols-3 gap-1.5 text-xs font-mono tabular-nums"></div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // ============================================================
+      // Real USGS QuakeML Presets (verbatim core scientific elements)
+      // ============================================================
+      const PRESET_MT_XML = `<q:quakeml xmlns="http://quakeml.org/xmlns/bed/1.2" xmlns:catalog="http://anss.org/xmlns/catalog/0.1" xmlns:q="http://quakeml.org/xmlns/quakeml/1.2">
+  <eventParameters publicID="quakeml:us.anss.org/eventparameters/7000u727/1797599532">
+    <comment><text>HYDRA - US</text></comment>
+    <event publicID="quakeml:us.anss.org/event/7000u727" catalog:datasource="us" catalog:dataid="us7000u727">
+      <focalMechanism publicID="quakeml:us.anss.org/focalmechanism/7000u727/mww" catalog:datasource="us" catalog:dataid="us_7000u727_mww">
+        <momentTensor publicID="quakeml:us.anss.org/momenttensor/7000u727/mww">
+          <derivedOriginID>quakeml:us.anss.org/origin/7000u727/mww</derivedOriginID>
+          <momentMagnitudeID>quakeml:us.anss.org/magnitude/7000u727/mww</momentMagnitudeID>
+          <scalarMoment><value>5.71e19</value></scalarMoment>
+          <tensor>
+            <Mrr><value>-7.343e18</value></Mrr>
+            <Mtt><value>2.958e19</value></Mtt>
+            <Mpp><value>-2.2236e19</value></Mpp>
+            <Mrt><value>4.1907e19</value></Mrt>
+            <Mrp><value>1.8436e19</value></Mrp>
+            <Mtp><value>-2.1215e19</value></Mtp>
+          </tensor>
+          <varianceReduction>80.628</varianceReduction>
+          <doubleCouple>0.9537</doubleCouple>
+          <clvd>0.0463</clvd>
+          <sourceTimeFunction>
+            <type>triangle</type>
+            <duration>23</duration>
+            <riseTime>12</riseTime>
+            <decayTime>11</decayTime>
+          </sourceTimeFunction>
+        </momentTensor>
+        <nodalPlanes>
+          <nodalPlane1>
+            <strike><value>248.37</value></strike>
+            <dip><value>85.45</value></dip>
+            <rake><value>-125.62</value></rake>
+          </nodalPlane1>
+          <nodalPlane2>
+            <strike><value>152.05</value></strike>
+            <dip><value>35.87</value></dip>
+            <rake><value>-7.78</value></rake>
+          </nodalPlane2>
+        </nodalPlanes>
+        <principalAxes>
+          <tAxis><azimuth><value>7</value></azimuth><plunge><value>31</value></plunge><length><value>5.77339e19</value></length></tAxis>
+          <pAxis><azimuth><value>126</value></azimuth><plunge><value>39</value></plunge><length><value>-5.63974e19</value></length></pAxis>
+          <nAxis><azimuth><value>252</value></azimuth><plunge><value>35</value></plunge><length><value>-1.33642e18</value></length></nAxis>
+        </principalAxes>
+        <evaluationStatus>confirmed</evaluationStatus>
+        <creationInfo><agencyID>us</agencyID><creationTime>2026-12-18T13:10:19.000Z</creationTime></creationInfo>
+      </focalMechanism>
+      <magnitude publicID="quakeml:us.anss.org/magnitude/7000u727/mww">
+        <mag><value>7.1</value></mag>
+        <type>Mww</type>
+      </magnitude>
+      <origin publicID="quakeml:us.anss.org/origin/7000u727/mww">
+        <time><value>2026-12-18T12:54:49.700Z</value></time>
+        <longitude><value>147.9955</value></longitude>
+        <latitude><value>43.6535</value></latitude>
+        <depth><value>80500</value></depth>
+        <type>centroid</type>
+      </origin>
+    </event>
+  </eventParameters>
+</q:quakeml>`;
+
+      const PRESET_FM_XML = `<q:quakeml xmlns="http://quakeml.org/xmlns/bed/1.2" xmlns:catalog="http://anss.org/xmlns/catalog/0.1" xmlns:q="http://quakeml.org/xmlns/quakeml/1.2">
+  <eventParameters publicID="quakeml:nc.anss.org/Event/NC/75480661#179769792276">
+    <event publicID="quakeml:nc.anss.org/Event/NC/75480661" catalog:datasource="nc" catalog:dataid="nc75480661">
+      <focalMechanism publicID="quakeml:nc.anss.org/Mec/NC/1972953" catalog:datasource="nc" catalog:dataid="nc75480661_fm1" catalog:datatype="focal-mechanism">
+        <triggeringOriginID>quakeml:nc.anss.org/Origin/NC/72481096</triggeringOriginID>
+        <nodalPlanes>
+          <nodalPlane1>
+            <strike><value>325.0</value><uncertainty>5.0</uncertainty></strike>
+            <dip><value>85.0</value><uncertainty>18.0</uncertainty></dip>
+            <rake><value>180.0</value><uncertainty>20.0</uncertainty></rake>
+          </nodalPlane1>
+          <nodalPlane2>
+            <strike><value>55.0</value><uncertainty>5.0</uncertainty></strike>
+            <dip><value>90.0</value><uncertainty>18.0</uncertainty></dip>
+            <rake><value>4.0</value><uncertainty>20.0</uncertainty></rake>
+          </nodalPlane2>
+        </nodalPlanes>
+        <stationPolarityCount>113</stationPolarityCount>
+        <misfit>0.15</misfit>
+        <methodID>smi:nc.anss.org/focalMechanism/FPFIT</methodID>
+        <creationInfo><agencyID>NC</agencyID><creationTime>2026-12-19T16:32:01.000Z</creationTime></creationInfo>
+      </focalMechanism>
+      <magnitude publicID="quakeml:nc.anss.org/Netmag/NC/6546361">
+        <mag><value>3.93</value></mag>
+        <type>Ml</type>
+      </magnitude>
+      <origin publicID="quakeml:nc.anss.org/Origin/NC/72481096">
+        <time><value>2026-12-19T16:23:17.540Z</value></time>
+        <longitude><value>-120.3915</value></longitude>
+        <latitude><value>35.8408</value></latitude>
+        <depth><value>6260</value></depth>
+        <type>hypocenter</type>
+      </origin>
+    </event>
+  </eventParameters>
+</q:quakeml>`;
+
+      // ============================================================
+      // Vector & Seismology Math Utilities (ENU = [E, N, U], NED = [N, E, D])
+      // ============================================================
+      const deg2rad = d => (d * Math.PI) / 180;
+      const rad2deg = r => (r * 180) / Math.PI;
+      const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+      const vAdd = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+      const vSub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+      const vScale = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+      const vDot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+      const vCross = (a, b) => [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+      ];
+      const vNorm = (a) => {
+        const len = Math.hypot(a[0], a[1], a[2]);
+        return len < 1e-12 ? [0, 0, 1] : [a[0] / len, a[1] / len, a[2] / len];
+      };
+
+      function normStrike(s) {
+        let out = ((s % 360) + 360) % 360;
+        if (out >= 359.995) out = 0;
+        return out;
+      }
+      function normRake(r) {
+        let out = ((r + 180) % 360 + 360) % 360 - 180;
+        if (out <= -179.995) out = 180;
+        return out;
+      }
+
+      // Aki & Richards fault normal n (FW -> HW) & slip d (HW rel to FW) in NED
+      function ndFromSDR_NED(plane) {
+        const s = deg2rad(plane.strike);
+        const d = deg2rad(plane.dip);
+        const r = deg2rad(plane.rake);
+        const n = [
+          -Math.sin(d) * Math.sin(s),
+           Math.sin(d) * Math.cos(s),
+          -Math.cos(d),
+        ];
+        const slip = [
+          Math.cos(r) * Math.cos(s) + Math.cos(d) * Math.sin(r) * Math.sin(s),
+          Math.cos(r) * Math.sin(s) - Math.cos(d) * Math.sin(r) * Math.cos(s),
+          -Math.sin(d) * Math.sin(r),
+        ];
+        return { n: vNorm(n), slip: vNorm(slip) };
+      }
+
+      // Inverse Aki & Richards: (n, slip) in NED -> {strike, dip, rake}
+      function sdrFromND_NED(nIn, slipIn) {
+        let n = vNorm(nIn);
+        let slip = vNorm(slipIn);
+        if (n[2] > 0) {
+          n = vScale(n, -1);
+          slip = vScale(slip, -1);
+        }
+        const dipRad = Math.acos(clamp(-n[2], -1, 1));
+        const sinD = Math.sin(dipRad);
+        const strikeRad = sinD < 1e-6 ? 0 : Math.atan2(-n[0], n[1]);
+        const uS = [Math.cos(strikeRad), Math.sin(strikeRad), 0];
+        const uD = [-Math.sin(strikeRad) * Math.cos(dipRad), Math.cos(strikeRad) * Math.cos(dipRad), sinD];
+        const rakeRad = Math.atan2(-vDot(slip, uD), vDot(slip, uS));
+        return {
+          strike: normStrike(rad2deg(strikeRad)),
+          dip: clamp(rad2deg(dipRad), 0, 90),
+          rake: normRake(rad2deg(rakeRad)),
+        };
+      }
+
+      function rtpToNedMatrix(t) {
+        // Harvard/GCMT (r=Up, t=South, p=East) -> NED (N=-t, E=p, D=-r)
+        return [
+          [ t.mtt, -t.mtp,  t.mrt],
+          [-t.mtp,  t.mpp, -t.mrp],
+          [ t.mrt, -t.mrp,  t.mrr],
+        ];
+      }
+
+      function nedMatrixToRtp(M) {
+        return {
+          mrr:  M[2][2],
+          mtt:  M[0][0],
+          mpp:  M[1][1],
+          mrt:  M[0][2],
+          mrp: -M[1][2],
+          mtp: -M[0][1],
+        };
+      }
+
+      function dcMatrixNEDFromPlane(plane) {
+        const { n, slip } = ndFromSDR_NED(plane);
+        const M = [[0,0,0],[0,0,0],[0,0,0]];
+        for (let i = 0; i < 3; i++) {
+          for (let j = 0; j < 3; j++) {
+            M[i][j] = n[i] * slip[j] + slip[i] * n[j];
+          }
+        }
+        return M;
+      }
+
+      // Exact 3x3 real symmetric Jacobi eigensolver
+      function eigenSymmetric3x3(Min) {
+        const A = [
+          [Min[0][0], Min[0][1], Min[0][2]],
+          [Min[1][0], Min[1][1], Min[1][2]],
+          [Min[2][0], Min[2][1], Min[2][2]],
+        ];
+        const V = [
+          [1, 0, 0],
+          [0, 1, 0],
+          [0, 0, 1],
+        ];
+        for (let iter = 0; iter < 40; iter++) {
+          // Largest off-diagonal element
+          let p = 0, q = 1, maxOff = Math.abs(A[0][1]);
+          if (Math.abs(A[0][2]) > maxOff) { p = 0; q = 2; maxOff = Math.abs(A[0][2]); }
+          if (Math.abs(A[1][2]) > maxOff) { p = 1; q = 2; maxOff = Math.abs(A[1][2]); }
+          const scale = Math.abs(A[0][0]) + Math.abs(A[1][1]) + Math.abs(A[2][2]) || 1;
+          if (maxOff < 1e-13 * scale) break;
+
+          const diff = A[q][q] - A[p][p];
+          let t;
+          if (Math.abs(diff) < 1e-30 * scale) {
+            t = 1;
+          } else {
+            const phi = diff / (2 * A[p][q]);
+            t = 1 / (Math.abs(phi) + Math.sqrt(phi * phi + 1));
+            if (phi < 0) t = -t;
+          }
+          const c = 1 / Math.sqrt(1 + t * t);
+          const s = t * c;
+
+          const app = A[p][p], aqq = A[q][q], apq = A[p][q];
+          A[p][p] = c * c * app - 2 * s * c * apq + s * s * aqq;
+          A[q][q] = s * s * app + 2 * s * c * apq + c * c * aqq;
+          A[p][q] = A[q][p] = 0;
+
+          for (let r = 0; r < 3; r++) {
+            if (r !== p && r !== q) {
+              const arp = A[r][p], arq = A[r][q];
+              A[r][p] = A[p][r] = c * arp - s * arq;
+              A[r][q] = A[q][r] = s * arp + c * arq;
+            }
+          }
+          for (let r = 0; r < 3; r++) {
+            const vrp = V[r][p], vrq = V[r][q];
+            V[r][p] = c * vrp - s * vrq;
+            V[r][q] = s * vrp + c * vrq;
+          }
+        }
+        const pairs = [0, 1, 2].map(i => ({
+          val: A[i][i],
+          vec: vNorm([V[0][i], V[1][i], V[2][i]]),
+        }));
+        pairs.sort((a, b) => a.val - b.val); // [P (min), N (mid), T (max)]
+        return pairs;
+      }
+
+      function vecNedToAzPlunge(vec, val = null) {
+        let v = vNorm(vec);
+        if (v[2] < 0) v = vScale(v, -1);
+        const pl = rad2deg(Math.asin(clamp(v[2], -1, 1)));
+        const az = normStrike(rad2deg(Math.atan2(v[1], v[0])));
+        return { az, pl, len: val };
+      }
+
+      function azPlungeToENU(azDeg, plDeg) {
+        const az = deg2rad(azDeg);
+        const pl = deg2rad(plDeg);
+        return [
+          Math.cos(pl) * Math.sin(az),
+          Math.cos(pl) * Math.cos(az),
+          -Math.sin(pl),
+        ];
+      }
+
+      function planeBasisENU(plane) {
+        const s = deg2rad(plane.strike);
+        const d = deg2rad(plane.dip);
+        const r = deg2rad(plane.rake);
+        const uS = [Math.sin(s), Math.cos(s), 0];
+        const uD = [Math.cos(s) * Math.cos(d), -Math.sin(s) * Math.cos(d), -Math.sin(d)];
+        const n = vNorm(vCross(uD, uS));
+        const slip = vNorm(vAdd(vScale(uS, Math.cos(r)), vScale(uD, -Math.sin(r))));
+        return { uS, uD, n, slip };
+      }
+
+      function compassDir(e, n) {
+        const az = normStrike(rad2deg(Math.atan2(e, n)));
+        const dirs = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+        return dirs[Math.round(az / 22.5) % 16];
+      }
+
+      function classifyFault(plane) {
+        const r = normRake(plane.rake);
+        const ar = Math.abs(r);
+        if (ar <= 30) return 'Left-lateral strike-slip';
+        if (ar >= 150) return 'Right-lateral strike-slip';
+        if (r >= 60 && r <= 120) return plane.dip <= 45 ? 'Thrust / reverse' : 'Reverse';
+        if (r >= -120 && r <= -60) return 'Normal';
+        if (r > 30 && r < 60) return 'Reverse-oblique (LL)';
+        if (r > 120 && r < 150) return 'Reverse-oblique (RL)';
+        if (r > -60 && r < -30) return 'Normal-oblique (LL)';
+        return 'Normal-oblique (RL)';
+      }
+
+      function describeBlockMotion(plane) {
+        const b = planeBasisENU(plane);
+        const hwSide = plane.dip >= 87 ? `${compassDir(b.n[0], b.n[1])} block` : `${compassDir(b.n[0], b.n[1])} (HW)`;
+        const fwSide = plane.dip >= 87 ? `${compassDir(-b.n[0], -b.n[1])} block` : `${compassDir(-b.n[0], -b.n[1])} (FW)`;
+        const horizMag = Math.hypot(b.slip[0], b.slip[1]);
+        const vComp = b.slip[2];
+        const parts = [];
+        if (vComp < -0.35) parts.push('drops');
+        else if (vComp > 0.35) parts.push('rises');
+        if (horizMag > 0.35) parts.push(`slides ${compassDir(b.slip[0], b.slip[1])}`);
+        const hwDesc = parts.length ? `${hwSide} ${parts.join(' & ')}` : `${hwSide} slips`;
+
+        const fparts = [];
+        if (vComp < -0.35) fparts.push('rises');
+        else if (vComp > 0.35) fparts.push('drops');
+        if (horizMag > 0.35) fparts.push(`slides ${compassDir(-b.slip[0], -b.slip[1])}`);
+        const fwDesc = fparts.length ? `${fwSide} ${fparts.join(' & ')}` : `${fwSide} slips`;
+
+        return { hwDesc, fwDesc };
+      }
+
+      // Compute smart default camera (yaw, pitch) so any fault orientation reads unmistakably
+      function idealCameraForPlane(plane) {
+        const b = planeBasisENU(plane);
+        const strikeFrac = Math.abs(Math.cos(deg2rad(plane.rake))); // 1 = pure strike-slip, 0 = pure dip-slip
+        // Viewing vector direction from origin toward camera:
+        // getCameraBasis places cam at [cos(pitch)*sin(yaw), -cos(pitch)*cos(yaw), sin(pitch)]
+        // So yaw = atan2(cam.x, -cam.y)
+        const camDirDip = vNorm(vAdd(vScale(b.uS, -0.92), vScale(b.n, 0.38)));
+        const camDirSS = vNorm(vAdd(vScale(b.n, 0.78), vScale(b.uS, -0.62)));
+        const mixDir = vNorm([
+          camDirDip[0] * (1 - strikeFrac) + camDirSS[0] * strikeFrac,
+          camDirDip[1] * (1 - strikeFrac) + camDirSS[1] * strikeFrac,
+          0,
+        ]);
+        const yaw = Math.atan2(mixDir[0], -mixDir[1]);
+        const pitch = 0.28 * (1 - strikeFrac) + 0.58 * strikeFrac;
+        return { yaw, pitch };
+      }
+
+      // ============================================================
+      // Robust Namespace-Agnostic QuakeML XML Parser
+      // ============================================================
+      function childByLocal(el, localName) {
+        if (!el) return null;
+        const target = localName.toLowerCase();
+        for (const ch of el.children) {
+          if ((ch.localName || ch.tagName).toLowerCase() === target) return ch;
+        }
+        return null;
+      }
+
+      function allByLocal(root, localName) {
+        const out = [];
+        const target = localName.toLowerCase();
+        const nodes = root.getElementsByTagName('*');
+        for (let i = 0; i < nodes.length; i++) {
+          if ((nodes[i].localName || nodes[i].tagName).toLowerCase() === target) out.push(nodes[i]);
+        }
+        return out;
+      }
+
+      function readText(el, localName) {
+        const node = childByLocal(el, localName);
+        if (!node) return null;
+        const t = node.textContent.trim();
+        return t === '' ? null : t;
+      }
+
+      function readNum(el, localName) {
+        const node = childByLocal(el, localName);
+        if (!node) return null;
+        const valChild = childByLocal(node, 'value');
+        const raw = (valChild ? valChild.textContent : node.textContent).trim();
+        const num = Number(raw);
+        return Number.isFinite(num) ? num : null;
+      }
+
+      function parseAxisEl(el) {
+        if (!el) return null;
+        const az = readNum(el, 'azimuth');
+        const pl = readNum(el, 'plunge');
+        if (az === null || pl === null) return null;
+        return { az: normStrike(az), pl: clamp(pl, -90, 90), len: readNum(el, 'length') };
+      }
+
+      function parsePlaneEl(el) {
+        if (!el) return null;
+        const strike = readNum(el, 'strike');
+        const dip = readNum(el, 'dip');
+        const rake = readNum(el, 'rake');
+        if (strike === null || dip === null || rake === null) return null;
+        return {
+          strike: normStrike(strike),
+          dip: clamp(dip, 0, 90),
+          rake: normRake(rake),
+        };
+      }
+
+      function parseXmlDocument(raw) {
+        const trimmed = raw.trim();
+        if (!trimmed) throw new Error('XML input is empty.');
+        const parser = new DOMParser();
+        let doc = parser.parseFromString(trimmed, 'application/xml');
+        if (!doc.querySelector('parsererror')) return doc;
+
+        // Retry wrapping bare snippets with common QuakeML/ANSS namespaces
+        const wrapped = `<q:quakeml xmlns="http://quakeml.org/xmlns/bed/1.2" xmlns:q="http://quakeml.org/xmlns/quakeml/1.2" xmlns:catalog="http://anss.org/xmlns/catalog/0.1" xmlns:anss="http://anss.org/xmlns/event/0.1" xmlns:tensor="http://anss.org/xmlns/tensor/0.1">${trimmed}</q:quakeml>`;
+        doc = parser.parseFromString(wrapped, 'application/xml');
+        const err = doc.querySelector('parsererror');
+        if (err) {
+          const msg = err.textContent.replace(/\s+/g, ' ').trim().slice(0, 180);
+          throw new Error(`Invalid XML: ${msg}`);
+        }
+        return doc;
+      }
+
+      function attrLocal(el, name) {
+        if (!el || !el.attributes) return null;
+        const target = name.toLowerCase();
+        for (const a of el.attributes) {
+          if ((a.localName || a.name).toLowerCase() === target) return a.value;
+        }
+        return null;
+      }
+
+      function parseQuakeML(raw) {
+        const doc = parseXmlDocument(raw);
+        const eventEl = allByLocal(doc, 'event')[0] || null;
+        const eventId = attrLocal(eventEl, 'dataid') || attrLocal(eventEl, 'publicID') || null;
+
+        // Collect origins & magnitudes for lookup
+        const origins = new Map();
+        let fallbackOrigin = null;
+        for (const o of allByLocal(doc, 'origin')) {
+          const parsedO = {
+            id: attrLocal(o, 'publicID'),
+            time: readText(childByLocal(o, 'time'), 'value') || readText(o, 'time'),
+            lat: readNum(o, 'latitude'),
+            lon: readNum(o, 'longitude'),
+            depthKm: (() => {
+              const d = readNum(o, 'depth');
+              return d === null ? null : d / 1000; // QuakeML depth is always meters
+            })(),
+            type: readText(o, 'type'),
+          };
+          if (parsedO.id) origins.set(parsedO.id, parsedO);
+          if (!fallbackOrigin) fallbackOrigin = parsedO;
+        }
+
+        const mags = new Map();
+        let fallbackMag = null;
+        for (const m of allByLocal(doc, 'magnitude')) {
+          const parsedM = {
+            id: attrLocal(m, 'publicID'),
+            val: readNum(m, 'mag'),
+            type: readText(m, 'type') || 'M',
+          };
+          if (parsedM.id) mags.set(parsedM.id, parsedM);
+          if (!fallbackMag) fallbackMag = parsedM;
+        }
+
+        // Gather <focalMechanism> blocks; fallback to wrapping bare <nodalPlanes> or <tensor>
+        let fmNodes = allByLocal(doc, 'focalMechanism');
+        if (fmNodes.length === 0) {
+          const hasBareNP = allByLocal(doc, 'nodalPlanes').length > 0;
+          const hasBareT = allByLocal(doc, 'tensor').length > 0;
+          if (!hasBareNP && !hasBareT) {
+            throw new Error('No <focalMechanism>, <nodalPlanes>, or <tensor> element found in this XML.');
+          }
+          fmNodes = [doc.documentElement];
+        }
+
+        const mechanisms = [];
+        for (let idx = 0; idx < fmNodes.length; idx++) {
+          const fm = fmNodes[idx];
+          const mtEl = childByLocal(fm, 'momentTensor') || allByLocal(fm, 'momentTensor')[0] || null;
+          const tEl = (mtEl && childByLocal(mtEl, 'tensor')) || childByLocal(fm, 'tensor') || allByLocal(fm, 'tensor')[0] || null;
+
+          // Parse 6-component moment tensor if present (accept Mrr/mrr/M_rr variants)
+          let tensorRtp = null;
+          let M_NED = null;
+          let scalarMoment = null;
+          let doubleCouple = null;
+          let clvd = null;
+          let varianceReduction = null;
+          let derivedOrigin = null;
+          let momentMag = null;
+
+          if (tEl) {
+            const getComp = (a, b) => readNum(tEl, a) ?? readNum(tEl, b);
+            const mrr = getComp('Mrr', 'M_rr');
+            const mtt = getComp('Mtt', 'M_tt');
+            const mpp = getComp('Mpp', 'M_pp');
+            const mrt = getComp('Mrt', 'M_rt');
+            const mrp = getComp('Mrp', 'M_rp');
+            const mtp = getComp('Mtp', 'M_tp');
+            if ([mrr, mtt, mpp, mrt, mrp, mtp].every(v => v !== null)) {
+              tensorRtp = { mrr, mtt, mpp, mrt, mrp, mtp };
+              M_NED = rtpToNedMatrix(tensorRtp);
+            }
+          }
+          if (mtEl) {
+            scalarMoment = readNum(mtEl, 'scalarMoment');
+            doubleCouple = readNum(mtEl, 'doubleCouple');
+            clvd = readNum(mtEl, 'clvd');
+            varianceReduction = readNum(mtEl, 'varianceReduction');
+            const doid = readText(mtEl, 'derivedOriginID');
+            if (doid && origins.has(doid)) derivedOrigin = origins.get(doid);
+            const mmid = readText(mtEl, 'momentMagnitudeID');
+            if (mmid && mags.has(mmid)) momentMag = mags.get(mmid);
+          }
+
+          // Parse nodal planes
+          const npWrap = childByLocal(fm, 'nodalPlanes') || allByLocal(fm, 'nodalPlanes')[0] || null;
+          let np1 = npWrap ? parsePlaneEl(childByLocal(npWrap, 'nodalPlane1')) : null;
+          let np2 = npWrap ? parsePlaneEl(childByLocal(npWrap, 'nodalPlane2')) : null;
+
+          let tensorSource = M_NED ? 'moment-tensor' : 'focal-mechanism';
+          let planesDerived = false;
+
+          // If tensor exists but nodal planes are missing -> derive both planes from eigensystem
+          if (!np1 && !np2 && M_NED) {
+            const eig = eigenSymmetric3x3(M_NED);
+            const pVec = eig[0].vec;
+            const tVec = eig[2].vec;
+            const n1 = vNorm(vAdd(tVec, pVec));
+            const d1 = vNorm(vSub(tVec, pVec));
+            np1 = sdrFromND_NED(n1, d1);
+            np2 = sdrFromND_NED(d1, n1);
+            planesDerived = true;
+          } else if (np1 && !np2) {
+            const { n, slip } = ndFromSDR_NED(np1);
+            np2 = sdrFromND_NED(slip, n);
+          } else if (!np1 && np2) {
+            const { n, slip } = ndFromSDR_NED(np2);
+            np1 = sdrFromND_NED(slip, n);
+          }
+
+          if (!np1 || !np2) continue;
+
+          // If NO moment tensor was provided -> construct exact normalized double-couple tensor from NP1
+          let syntheticDC = false;
+          if (!M_NED) {
+            M_NED = dcMatrixNEDFromPlane(np1);
+            tensorRtp = nedMatrixToRtp(M_NED);
+            syntheticDC = true;
+          }
+
+          // Parse or compute P / N / T principal axes
+          const paWrap = childByLocal(fm, 'principalAxes') || allByLocal(fm, 'principalAxes')[0] || null;
+          let axes = null;
+          let axesDerived = false;
+          if (paWrap) {
+            const tA = parseAxisEl(childByLocal(paWrap, 'tAxis'));
+            const pA = parseAxisEl(childByLocal(paWrap, 'pAxis'));
+            const nA = parseAxisEl(childByLocal(paWrap, 'nAxis'));
+            if (tA && pA && nA) axes = { T: tA, N: nA, P: pA };
+          }
+          if (!axes) {
+            const eig = eigenSymmetric3x3(M_NED);
+            axes = {
+              P: vecNedToAzPlunge(eig[0].vec, syntheticDC ? -1 : eig[0].val),
+              N: vecNedToAzPlunge(eig[1].vec, syntheticDC ? 0 : eig[1].val),
+              T: vecNedToAzPlunge(eig[2].vec, syntheticDC ? 1 : eig[2].val),
+            };
+            axesDerived = true;
+          }
+
+          const triggerOriginId = readText(fm, 'triggeringOriginID');
+          const origin = derivedOrigin || (triggerOriginId && origins.get(triggerOriginId)) || fallbackOrigin;
+          const mag = momentMag || fallbackMag;
+
+          const creation = childByLocal(fm, 'creationInfo');
+          const agency = readText(creation, 'agencyID') || attrLocal(fm, 'datasource') || null;
+          const methodRaw = readText(fm, 'methodID');
+          const method = methodRaw ? methodRaw.split('/').pop() : null;
+          const dataId = attrLocal(fm, 'dataid') || eventId || `Solution ${idx + 1}`;
+          const polarityCount = readNum(fm, 'stationPolarityCount');
+          const misfit = readNum(fm, 'misfit');
+          const status = readText(fm, 'evaluationStatus');
+
+          mechanisms.push({
+            id: dataId,
+            label: `${dataId}${mag && mag.val !== null ? ` (${mag.type} ${mag.val.toFixed(1)})` : ''}${tensorSource === 'moment-tensor' ? ' · MT' : ' · FM'}`,
+            eventId: eventId || dataId,
+            tensorSource,
+            syntheticDC,
+            planesDerived,
+            axesDerived,
+            planes: [np1, np2],
+            axes,
+            M_NED,
+            tensorRtp,
+            scalarMoment,
+            doubleCouple,
+            clvd,
+            varianceReduction,
+            polarityCount,
+            misfit,
+            agency,
+            method,
+            status,
+            origin,
+            mag,
+          });
+        }
+
+        if (mechanisms.length === 0) {
+          throw new Error('Could not extract valid strike/dip/rake or moment tensor components.');
+        }
+        return mechanisms;
+      }
+
+      // ============================================================
+      // Theme Color Extraction
+      // ============================================================
+      let theme = {};
+      function parseColorToRGB(str, fallback) {
+        const probe = document.createElement('canvas');
+        probe.width = probe.height = 1;
+        const pctx = probe.getContext('2d');
+        pctx.fillStyle = fallback;
+        try { pctx.fillStyle = str; } catch (_) {}
+        pctx.fillRect(0, 0, 1, 1);
+        const [r, g, b] = pctx.getImageData(0, 0, 1, 1).data;
+        return [r, g, b];
+      }
+      const rgbStr = (rgb, a = 1) => `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${a})`;
+      const mixRGB = (a, b, t) => [
+        Math.round(a[0] + (b[0] - a[0]) * t),
+        Math.round(a[1] + (b[1] - a[1]) * t),
+        Math.round(a[2] + (b[2] - a[2]) * t),
+      ];
+
+      function updateThemeColors() {
+        const cs = getComputedStyle(document.documentElement);
+        const isLight = document.documentElement.classList.contains('light');
+        const fg = parseColorToRGB(cs.getPropertyValue('--foreground').trim() || (isLight ? '#18181b' : '#f4f4f5'), '#f4f4f5');
+        const bg = parseColorToRGB(cs.getPropertyValue('--card').trim() || (isLight ? '#ffffff' : '#18181b'), '#18181b');
+        const primary = parseColorToRGB(cs.getPropertyValue('--primary').trim() || '#2563eb', '#3b82f6');
+        const muted = parseColorToRGB(cs.getPropertyValue('--muted-foreground').trim() || (isLight ? '#52525b' : '#a1a1aa'), '#a1a1aa');
+        const border = parseColorToRGB(cs.getPropertyValue('--border').trim() || (isLight ? '#e4e4e7' : '#27272a'), '#3f3f46');
+        const warm = parseColorToRGB(cs.getPropertyValue('--chart-2').trim() || '#ea580c', '#ea580c');
+        const cool = parseColorToRGB(cs.getPropertyValue('--chart-1').trim() || '#2563eb', '#3b82f6');
+        const amber = parseColorToRGB(cs.getPropertyValue('--warning').trim() || '#f59e0b', '#f59e0b');
+
+        const hwBase = isLight ? mixRGB(warm, [245, 215, 195], 0.35) : mixRGB(warm, [50, 36, 28], 0.44);
+        const fwBase = isLight ? mixRGB(cool, [205, 224, 242], 0.45) : mixRGB(cool, [26, 38, 52], 0.48);
+
+        theme = {
+          isLight, fg, bg, primary, muted, border, warm, cool, amber,
+          hwBase, fwBase,
+          hwStrata: isLight ? mixRGB(hwBase, fg, 0.22) : mixRGB(hwBase, [255, 235, 215], 0.24),
+          fwStrata: isLight ? mixRGB(fwBase, fg, 0.22) : mixRGB(fwBase, [215, 235, 255], 0.24),
+          bbFill: primary,
+          bbEmpty: isLight ? [250, 250, 250] : mixRGB(bg, [255, 255, 255], 0.04),
+        };
+        document.getElementById('hwSwatch').style.backgroundColor = rgbStr(hwBase, 1);
+        document.getElementById('fwSwatch').style.backgroundColor = rgbStr(fwBase, 1);
+      }
+
+      // ============================================================
+      // Application State
+      // ============================================================
+      const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const SLIP_DURATION = 3.6; // seconds per full 0->100% constant-speed slip at 1x
+      const HOLD_DURATION = 1.2; // brief hold at 100% offset before resetting
+      const speeds = [0.5, 1, 2];
+
+      let state = {
+        mechanisms: [],
+        mechIdx: 0,
+        planeIdx: 0,
+        playing: !prefersReduced,
+        slipProgress: prefersReduced ? 0.72 : 0.0, // 0..1 linear constant speed
+        holdTimer: 0.0,
+        speed: 1.0,
+        showAxes: true,
+        yaw: -0.6,
+        pitch: 0.35,
+        targetYaw: -0.6,
+        targetPitch: 0.35,
+        zoom: 1.0,
+        dragging: false,
+        lastX: 0,
+        lastY: 0,
+      };
+
+      // DOM elements
+      const sceneCanvas = document.getElementById('sceneCanvas');
+      const bbCanvas = document.getElementById('beachballCanvas');
+      const playBtn = document.getElementById('playBtn');
+      const playIcon = document.getElementById('playIcon');
+      const playLabel = document.getElementById('playLabel');
+      const np1Btn = document.getElementById('np1Btn');
+      const np2Btn = document.getElementById('np2Btn');
+      const mechSelect = document.getElementById('mechSelect');
+      const slipSlider = document.getElementById('slipSlider');
+      const progressReadout = document.getElementById('progressReadout');
+      const speedBtn = document.getElementById('speedBtn');
+      const axesBtn = document.getElementById('axesBtn');
+      const resetViewBtn = document.getElementById('resetViewBtn');
+      const planeBadge = document.getElementById('planeBadge');
+      const sourceBadge = document.getElementById('sourceBadge');
+      const activeSdrBadge = document.getElementById('activeSdrBadge');
+      const hwKeyText = document.getElementById('hwKeyText');
+      const fwKeyText = document.getElementById('fwKeyText');
+      const xmlInput = document.getElementById('xmlInput');
+      const parseBtn = document.getElementById('parseBtn');
+      const clearBtn = document.getElementById('clearBtn');
+      const parseStatus = document.getElementById('parseStatus');
+      const parseNote = document.getElementById('parseNote');
+      const parseError = document.getElementById('parseError');
+      const dropZone = document.getElementById('dropZone');
+      const fileInput = document.getElementById('fileInput');
+      const presetMtBtn = document.getElementById('presetMtBtn');
+      const presetFmBtn = document.getElementById('presetFmBtn');
+      const themeToggleBtn = document.getElementById('themeToggleBtn');
+      const themeIcon = document.getElementById('themeIcon');
+      const themeLabel = document.getElementById('themeLabel');
+      const bbModeBadge = document.getElementById('bbModeBadge');
+      const bbCaveat = document.getElementById('bbCaveat');
+      const eventIdLabel = document.getElementById('eventIdLabel');
+      const metaGrid = document.getElementById('metaGrid');
+      const planeTableBody = document.getElementById('planeTableBody');
+      const planeSenseNote = document.getElementById('planeSenseNote');
+      const axesTableBody = document.getElementById('axesTableBody');
+      const tensorUnitsLabel = document.getElementById('tensorUnitsLabel');
+      const tensorGrid = document.getElementById('tensorGrid');
+
+      const curMech = () => state.mechanisms[state.mechIdx];
+      const curPlane = () => curMech().planes[state.planeIdx];
+
+      function fitCanvas(canvas) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const rect = canvas.getBoundingClientRect();
+        const w = Math.max(1, Math.round(rect.width));
+        const h = Math.max(1, Math.round(rect.height));
+        if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+          canvas.width = Math.round(w * dpr);
+          canvas.height = Math.round(h * dpr);
+        }
+        const ctx = canvas.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        return { ctx, w, h, dpr };
+      }
+
+      // ============================================================
+      // 3D Camera & Projection
+      // ============================================================
+      function getCameraBasis(yaw, pitch) {
+        const cp = Math.cos(pitch), sp = Math.sin(pitch);
+        const cy = Math.cos(yaw), sy = Math.sin(yaw);
+        const camPos = [cp * sy, -cp * cy, sp];
+        const forward = vScale(camPos, -1);
+        const right = vNorm(vCross(forward, [0, 0, 1]));
+        const up = vCross(right, forward);
+        return { camPos, forward, right, up };
+      }
+
+      function projectPoint(p, cam, cx, cy, scale) {
+        const dist = 4.6;
+        const rel = vSub(p, vScale(cam.camPos, dist));
+        const rx = vDot(rel, cam.right);
+        const ry = vDot(rel, cam.up);
+        const rz = vDot(rel, cam.forward);
+        const persp = dist / Math.max(0.5, rz);
+        return {
+          x: cx + rx * scale * persp,
+          y: cy - ry * scale * persp,
+          z: rz,
+        };
+      }
+
+      function buildBoxGeometry(basis, offset, sRange, dRange, nRange, colorBase, colorStrata, sideTag) {
+        const toWorld = (s, d, n) => vAdd(
+          vAdd(vAdd(vScale(basis.uS, s), vScale(basis.uD, d)), vScale(basis.n, n)),
+          offset
+        );
+        const [s0, s1] = sRange;
+        const [d0, d1] = dRange;
+        const [n0, n1] = nRange;
+        const p = (si, di, ni) => toWorld(si ? s1 : s0, di ? d1 : d0, ni ? n1 : n0);
+        const c000 = p(0,0,0), c100 = p(1,0,0), c110 = p(1,1,0), c010 = p(0,1,0);
+        const c001 = p(0,0,1), c101 = p(1,0,1), c111 = p(1,1,1), c011 = p(0,1,1);
+
+        const faces = [
+          { verts: [c000, c010, c110, c100], out: vScale(basis.n, -1), isFault: n0 === 0 && sideTag === 'HW' },
+          { verts: [c001, c101, c111, c011], out: basis.n,             isFault: n1 === 0 && sideTag === 'FW' },
+          { verts: [c000, c100, c101, c001], out: vScale(basis.uD, -1), isFault: false },
+          { verts: [c010, c011, c111, c110], out: basis.uD,             isFault: false },
+          { verts: [c000, c001, c011, c010], out: vScale(basis.uS, -1), isFault: false },
+          { verts: [c100, c110, c111, c101], out: basis.uS,             isFault: false },
+        ];
+
+        const strata = [];
+        for (const frac of [0.25, 0.50, 0.75]) {
+          const dv = d0 + (d1 - d0) * frac;
+          strata.push([toWorld(s0, dv, n0), toWorld(s1, dv, n0)]);
+          strata.push([toWorld(s0, dv, n1), toWorld(s1, dv, n1)]);
+          strata.push([toWorld(s0, dv, n0), toWorld(s0, dv, n1)]);
+          strata.push([toWorld(s1, dv, n0), toWorld(s1, dv, n1)]);
+        }
+
+        return { faces, strata, colorBase, colorStrata };
+      }
+
+      function drawArrow3D(ctx, p0, p1, cam, cx, cy, scale, color, width = 2.4, headSize = 8.5) {
+        const a = projectPoint(p0, cam, cx, cy, scale);
+        const b = projectPoint(p1, cam, cx, cy, scale);
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const len = Math.hypot(dx, dy);
+        if (len < 2) return;
+        const ux = dx / len, uy = dy / len;
+        const hx = b.x - ux * headSize, hy = b.y - uy * headSize;
+
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = width;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(hx, hy);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(b.x, b.y);
+        ctx.lineTo(hx - uy * headSize * 0.48, hy + ux * headSize * 0.48);
+        ctx.lineTo(hx + uy * headSize * 0.48, hy - ux * headSize * 0.48);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawScene() {
+        if (!curMech()) return;
+        const { ctx, w, h } = fitCanvas(sceneCanvas);
+        ctx.clearRect(0, 0, w, h);
+
+        const mech = curMech();
+        const plane = curPlane();
+        const basis = planeBasisENU(plane);
+        const slipFrac = state.slipProgress; // strictly constant-speed linear 0..1
+        const maxVisualSlip = 0.66;
+        const halfDisp = 0.5 * maxVisualSlip * slipFrac;
+        const isActive = slipFrac > 0.005 && slipFrac < 0.995;
+
+        const cam = getCameraBasis(state.yaw, state.pitch);
+        const cx = w * 0.5;
+        const cy = h * 0.52;
+        const scale = Math.min(w, h) * 0.30 * state.zoom;
+
+        // 1. Horizontal reference compass ring (world ENU z=0)
+        const ringR = 1.66;
+        ctx.save();
+        ctx.beginPath();
+        for (let i = 0; i <= 72; i++) {
+          const ang = (i / 72) * Math.PI * 2;
+          const pt = projectPoint([Math.cos(ang) * ringR, Math.sin(ang) * ringR, 0], cam, cx, cy, scale);
+          if (i === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        }
+        ctx.strokeStyle = rgbStr(theme.border, theme.isLight ? 0.9 : 0.7);
+        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.font = '600 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (const c of [
+          { label: 'N', pos: [0, ringR + 0.14, 0], main: true },
+          { label: 'E', pos: [ringR + 0.14, 0, 0], main: false },
+          { label: 'S', pos: [0, -(ringR + 0.14), 0], main: false },
+          { label: 'W', pos: [-(ringR + 0.14), 0, 0], main: false },
+        ]) {
+          const p = projectPoint(c.pos, cam, cx, cy, scale);
+          ctx.fillStyle = c.main ? rgbStr(theme.primary, 0.95) : rgbStr(theme.muted, 0.8);
+          ctx.fillText(c.label, p.x, p.y);
+        }
+        ctx.restore();
+
+        // 2. Hanging Wall (+n) and Footwall (-n) blocks
+        const L = 1.04, W = 0.78, T = 0.48, eps = 0.004;
+        const hwOffset = vScale(basis.slip, +halfDisp);
+        const fwOffset = vScale(basis.slip, -halfDisp);
+        const hwBox = buildBoxGeometry(basis, vAdd(hwOffset, vScale(basis.n, eps)), [-L, L], [-W, W], [0, T], theme.hwBase, theme.hwStrata, 'HW');
+        const fwBox = buildBoxGeometry(basis, vAdd(fwOffset, vScale(basis.n, -eps)), [-L, L], [-W, W], [-T, 0], theme.fwBase, theme.fwStrata, 'FW');
+
+        const lightDir = vNorm(vAdd(vAdd(vScale(cam.up, 0.65), vScale(cam.right, -0.45)), vScale(cam.camPos, 0.75)));
+        const allFaces = [];
+        for (const box of [hwBox, fwBox]) {
+          for (const f of box.faces) {
+            const proj = f.verts.map(v => projectPoint(v, cam, cx, cy, scale));
+            const avgZ = proj.reduce((s, p) => s + p.z, 0) / 4;
+            const center = [
+              f.verts.reduce((s, v) => s + v[0], 0) / 4,
+              f.verts.reduce((s, v) => s + v[1], 0) / 4,
+              f.verts.reduce((s, v) => s + v[2], 0) / 4,
+            ];
+            allFaces.push({ ...f, proj, avgZ, center, box });
+          }
+        }
+        allFaces.sort((a, b) => b.avgZ - a.avgZ);
+
+        for (const f of allFaces) {
+          const toCam = vNorm(vSub(vScale(cam.camPos, 4.6), f.center));
+          const facing = vDot(f.out, toCam);
+          const lambert = Math.max(0, vDot(f.out, lightDir));
+          const shade = 0.74 + 0.34 * lambert;
+          const base = f.box.colorBase;
+          let fillCol;
+          if (f.isFault) {
+            const glow = isActive ? 0.55 : 0.22;
+            fillCol = rgbStr(mixRGB(base, theme.amber, glow), facing > 0 ? 0.58 : 0.30);
+          } else {
+            const shaded = [
+              Math.min(255, Math.round(base[0] * shade)),
+              Math.min(255, Math.round(base[1] * shade)),
+              Math.min(255, Math.round(base[2] * shade)),
+            ];
+            fillCol = rgbStr(shaded, facing > 0 ? 0.90 : 0.44);
+          }
+          ctx.beginPath();
+          f.proj.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
+          ctx.closePath();
+          ctx.fillStyle = fillCol;
+          ctx.fill();
+          ctx.strokeStyle = f.isFault
+            ? rgbStr(theme.amber, 0.88)
+            : rgbStr(theme.fg, facing > 0 ? (theme.isLight ? 0.34 : 0.38) : 0.14);
+          ctx.lineWidth = f.isFault ? 1.45 : 1.0;
+          ctx.stroke();
+        }
+
+        // Strata lines on block faces
+        ctx.save();
+        for (const box of [hwBox, fwBox]) {
+          ctx.strokeStyle = rgbStr(box.colorStrata, 0.65);
+          ctx.lineWidth = 1.15;
+          for (const seg of box.strata) {
+            const a = projectPoint(seg[0], cam, cx, cy, scale);
+            const b = projectPoint(seg[1], cam, cx, cy, scale);
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+
+        // Pre-rupture dashed marker across fault origin
+        const mA = projectPoint(vScale(basis.n, -T * 0.95), cam, cx, cy, scale);
+        const mB = projectPoint(vScale(basis.n,  T * 0.95), cam, cx, cy, scale);
+        ctx.save();
+        ctx.strokeStyle = rgbStr(theme.fg, 0.55);
+        ctx.setLineDash([4, 3]);
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(mA.x, mA.y);
+        ctx.lineTo(mB.x, mB.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        // Constant-speed expanding ripple while slipping
+        if (isActive) {
+          const rWave = 0.16 + slipFrac * 1.48;
+          const alphaWave = (1 - slipFrac) * 0.55;
+          const hp = projectPoint([0, 0, 0], cam, cx, cy, scale);
+          ctx.save();
+          ctx.strokeStyle = rgbStr(theme.primary, alphaWave);
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(hp.x, hp.y, rWave * scale, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Hypocenter marker
+        const hPt = projectPoint([0, 0, 0], cam, cx, cy, scale);
+        const glowR = isActive ? 12 : 7;
+        ctx.save();
+        const grad = ctx.createRadialGradient(hPt.x, hPt.y, 1, hPt.x, hPt.y, glowR * 1.7);
+        grad.addColorStop(0, rgbStr(theme.amber, 0.95));
+        grad.addColorStop(1, rgbStr(theme.amber, 0));
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(hPt.x, hPt.y, glowR * 1.7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = rgbStr(theme.amber, 1);
+        ctx.strokeStyle = rgbStr(theme.bg, 0.95);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(hPt.x, hPt.y, 4.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        // Slip vector arrows mounted on HW & FW blocks
+        const arrowLen = 0.52 + 0.30 * slipFrac;
+        const hwAnchor = vAdd(hwOffset, vScale(basis.n, T * 0.65));
+        const fwAnchor = vAdd(fwOffset, vScale(basis.n, -T * 0.65));
+        drawArrow3D(ctx, vAdd(hwAnchor, vScale(basis.slip, -0.22)), vAdd(hwAnchor, vScale(basis.slip, arrowLen)), cam, cx, cy, scale, rgbStr(theme.warm, 0.98), 3.0, 9.5);
+        drawArrow3D(ctx, vAdd(fwAnchor, vScale(basis.slip, +0.22)), vAdd(fwAnchor, vScale(basis.slip, -arrowLen)), cam, cx, cy, scale, rgbStr(theme.cool, 0.98), 3.0, 9.5);
+
+        // Optional P / T / N principal axes
+        if (state.showAxes) {
+          const tDir = azPlungeToENU(mech.axes.T.az, mech.axes.T.pl);
+          const pDir = azPlungeToENU(mech.axes.P.az, mech.axes.P.pl);
+          const nDir = azPlungeToENU(mech.axes.N.az, mech.axes.N.pl);
+          const rIn = 1.12, rOut = 1.54;
+          const colT = rgbStr(theme.primary, 0.94);
+          const colP = rgbStr(theme.fg, 0.78);
+          const colN = rgbStr(theme.muted, 0.72);
+
+          ctx.save();
+          ctx.font = '700 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+
+          // Subtle N (null) dashed axis
+          const nA = projectPoint(vScale(nDir, -rOut * 0.85), cam, cx, cy, scale);
+          const nB = projectPoint(vScale(nDir,  rOut * 0.85), cam, cx, cy, scale);
+          ctx.strokeStyle = colN;
+          ctx.setLineDash([3, 3]);
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(nA.x, nA.y);
+          ctx.lineTo(nB.x, nB.y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const nLbl = projectPoint(vScale(nDir, rOut * 0.96), cam, cx, cy, scale);
+          ctx.fillStyle = colN;
+          ctx.fillText('N', nLbl.x, nLbl.y);
+
+          for (const sgn of [1, -1]) {
+            const dT = vScale(tDir, sgn);
+            drawArrow3D(ctx, vScale(dT, rIn), vScale(dT, rOut), cam, cx, cy, scale, colT, 2.1, 7.5);
+            const lt = projectPoint(vScale(dT, rOut + 0.14), cam, cx, cy, scale);
+            ctx.fillStyle = colT;
+            ctx.fillText('T', lt.x, lt.y);
+
+            const dP = vScale(pDir, sgn);
+            drawArrow3D(ctx, vScale(dP, rOut), vScale(dP, rIn), cam, cx, cy, scale, colP, 1.9, 7);
+            const lp = projectPoint(vScale(dP, rOut + 0.14), cam, cx, cy, scale);
+            ctx.fillStyle = colP;
+            ctx.fillText('P', lp.x, lp.y);
+          }
+          ctx.restore();
+        }
+      }
+
+      // ============================================================
+      // Exact Lower-Hemisphere Equal-Area Beachball
+      // ============================================================
+      function beachballVal(nx, ny, M) {
+        const r2 = nx * nx + ny * ny;
+        if (r2 > 1) return null;
+        const r = Math.sqrt(r2);
+        let vN, vE, vD;
+        if (r < 1e-12) { vN = 0; vE = 0; vD = 1; }
+        else {
+          const sinT = r * Math.sqrt(Math.max(0, 2 - r2));
+          vN = sinT * (ny / r);
+          vE = sinT * (nx / r);
+          vD = 1 - r2;
+        }
+        const v = [vN, vE, vD];
+        let sum = 0;
+        for (let i = 0; i < 3; i++) {
+          for (let j = 0; j < 3; j++) sum += v[i] * M[i][j] * v[j];
+        }
+        return sum;
+      }
+
+      function azPlungeToSchmidt(azDeg, plDeg) {
+        const theta = deg2rad(90 - clamp(plDeg, 0, 90));
+        const r = Math.SQRT2 * Math.sin(theta / 2);
+        const az = deg2rad(azDeg);
+        return [r * Math.sin(az), r * Math.cos(az)];
+      }
+
+      function drawNodalPlaneCurve(ctx, plane, cx, cy, R, stroke, width) {
+        const s = deg2rad(plane.strike);
+        const d = deg2rad(plane.dip);
+        const uS = [Math.cos(s), Math.sin(s), 0];
+        const uD = [-Math.sin(s) * Math.cos(d), Math.cos(s) * Math.cos(d), Math.sin(d)];
+        ctx.save();
+        ctx.beginPath();
+        for (let i = 0; i <= 96; i++) {
+          const alpha = (i / 96) * Math.PI;
+          const ca = Math.cos(alpha), sa = Math.sin(alpha);
+          const vN = ca * uS[0] + sa * uD[0];
+          const vE = ca * uS[1] + sa * uD[1];
+          const vD = Math.max(0, ca * uS[2] + sa * uD[2]);
+          const theta = Math.acos(clamp(vD, -1, 1));
+          const r = Math.SQRT2 * Math.sin(theta / 2);
+          const hLen = Math.hypot(vE, vN) || 1;
+          const px = cx + (vE / hLen) * r * R;
+          const py = cy - (vN / hLen) * r * R;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = width;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      let bbCacheKey = '';
+      let bbCacheImg = null;
+      function drawBeachball() {
+        if (!curMech()) return;
+        const { ctx, w, h, dpr } = fitCanvas(bbCanvas);
+        ctx.clearRect(0, 0, w, h);
+
+        const mech = curMech();
+        const cx = w * 0.5, cy = h * 0.5;
+        const R = Math.min(w, h) * 0.5 - 18;
+
+        const mSig = mech.M_NED.map(row => row.map(v => v.toPrecision(5)).join(',')).join(';');
+        const key = `${bbCanvas.width}x${bbCanvas.height}:${theme.bbFill.join(',')}:${theme.bbEmpty.join(',')}:${mSig}`;
+        if (bbCacheKey !== key || !bbCacheImg) {
+          const off = document.createElement('canvas');
+          off.width = bbCanvas.width;
+          off.height = bbCanvas.height;
+          const octx = off.getContext('2d');
+          const img = octx.createImageData(off.width, off.height);
+          const data = img.data;
+          const cFill = theme.bbFill, cEmpty = theme.bbEmpty;
+          const rPx = R * dpr, cxPx = cx * dpr, cyPx = cy * dpr;
+
+          for (let py = 0; py < off.height; py++) {
+            const ny = -(py - cyPx) / rPx;
+            for (let px = 0; px < off.width; px++) {
+              const nx = (px - cxPx) / rPx;
+              const r2 = nx * nx + ny * ny;
+              if (r2 > 1.005) continue;
+              const val = beachballVal(nx, ny, mech.M_NED);
+              const idx = (py * off.width + px) * 4;
+              const col = val > 0 ? cFill : cEmpty;
+              const alpha = r2 > 0.985 ? Math.round(255 * Math.max(0, (1.005 - r2) / 0.02)) : 255;
+              data[idx] = col[0];
+              data[idx + 1] = col[1];
+              data[idx + 2] = col[2];
+              data[idx + 3] = alpha;
+            }
+          }
+          octx.putImageData(img, 0, 0);
+          bbCacheImg = off;
+          bbCacheKey = key;
+        }
+
+        ctx.save();
+        ctx.drawImage(bbCacheImg, 0, 0, w, h);
+
+        drawNodalPlaneCurve(ctx, mech.planes[1 - state.planeIdx], cx, cy, R, rgbStr(theme.fg, 0.35), 1.1);
+        drawNodalPlaneCurve(ctx, mech.planes[state.planeIdx], cx, cy, R, rgbStr(theme.amber, 0.96), 2.6);
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, R, 0, Math.PI * 2);
+        ctx.strokeStyle = rgbStr(theme.fg, 0.65);
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.font = '600 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = rgbStr(theme.muted, 0.92);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText('N', cx, cy - R - 3);
+
+        const fillLum = (0.2126 * theme.bbFill[0] + 0.7152 * theme.bbFill[1] + 0.0722 * theme.bbFill[2]) / 255;
+        const tTextCol = fillLum > 0.58 ? [18, 22, 28] : [255, 255, 255];
+
+        for (const [k, axis] of Object.entries(mech.axes)) {
+          if (k === 'N') continue;
+          const [ax, ay] = azPlungeToSchmidt(axis.az, axis.pl);
+          const px = cx + ax * R;
+          const py = cy - ay * R;
+          ctx.beginPath();
+          ctx.arc(px, py, 4.4, 0, Math.PI * 2);
+          if (k === 'T') {
+            ctx.fillStyle = rgbStr(tTextCol, 0.95);
+            ctx.strokeStyle = rgbStr(theme.primary, 1);
+            ctx.lineWidth = 1.6;
+          } else {
+            ctx.fillStyle = rgbStr(theme.fg, 0.92);
+            ctx.strokeStyle = rgbStr(theme.bbEmpty, 0.95);
+            ctx.lineWidth = 1.3;
+          }
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.font = '700 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+          ctx.fillStyle = k === 'T' ? rgbStr(tTextCol, 0.96) : rgbStr(theme.fg, 0.95);
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(k, px + 7, py + 0.5);
+        }
+        ctx.restore();
+      }
+
+      // ============================================================
+      // Formatting & Inspector Rendering (strictly safe textContent)
+      // ============================================================
+      function fmtRake(r) {
+        const sign = r < -0.005 ? '−' : (r > 0.005 ? '+' : '');
+        return `${sign}${Math.abs(r).toFixed(1)}°`;
+      }
+      function fmtSci(v) {
+        if (v === null || v === undefined || !Number.isFinite(v)) return '—';
+        if (v === 0) return '0';
+        const abs = Math.abs(v);
+        if (abs >= 0.01 && abs < 100) return v.toFixed(2);
+        return v.toExponential(2);
+      }
+
+      function renderInspector() {
+        const mech = curMech();
+        if (!mech) return;
+        const plane = curPlane();
+        const sense = classifyFault(plane);
+        const motion = describeBlockMotion(plane);
+
+        eventIdLabel.textContent = mech.eventId;
+        planeBadge.textContent = `NP${state.planeIdx + 1} · ${sense}`;
+        sourceBadge.textContent = mech.syntheticDC ? 'Focal Mechanism (DC)' : 'Moment Tensor';
+        activeSdrBadge.textContent = `${plane.strike.toFixed(1)}° / ${plane.dip.toFixed(1)}° / ${fmtRake(plane.rake)}`;
+        hwKeyText.textContent = motion.hwDesc;
+        fwKeyText.textContent = motion.fwDesc;
+
+        bbModeBadge.textContent = mech.syntheticDC ? 'Synthetic DC' : 'Full MT';
+        const caveats = [];
+        if (mech.syntheticDC) caveats.push('No moment tensor in XML — beachball & axes computed as a pure double-couple from Plane 1.');
+        if (mech.planesDerived) caveats.push('Nodal planes derived from moment tensor eigenvectors.');
+        if (mech.axesDerived && !mech.syntheticDC) caveats.push('P/N/T axes computed from moment tensor eigensystem.');
+        if (caveats.length) {
+          bbCaveat.textContent = caveats.join(' ');
+          bbCaveat.classList.remove('hidden');
+        } else {
+          bbCaveat.classList.add('hidden');
+        }
+
+        // Metadata dl
+        metaGrid.textContent = '';
+        const metaItems = [];
+        if (mech.mag && mech.mag.val !== null) metaItems.push(['Magnitude', `${mech.mag.type} ${mech.mag.val.toFixed(2)}`]);
+        if (mech.origin && mech.origin.depthKm !== null) metaItems.push(['Depth', `${mech.origin.depthKm.toFixed(1)} km`]);
+        if (mech.origin && mech.origin.lat !== null && mech.origin.lon !== null) {
+          metaItems.push(['Location', `${mech.origin.lat.toFixed(2)}°, ${mech.origin.lon.toFixed(2)}°`]);
+        }
+        if (mech.origin && mech.origin.time) metaItems.push(['Origin (UTC)', mech.origin.time.replace('T', ' ').replace(/\.\d+Z$/, 'Z')]);
+        if (mech.scalarMoment !== null) metaItems.push(['Scalar M₀', `${mech.scalarMoment.toExponential(2)} N·m`]);
+        if (mech.doubleCouple !== null) metaItems.push(['Double Couple', `${(mech.doubleCouple * 100).toFixed(1)}%`]);
+        if (mech.clvd !== null) metaItems.push(['CLVD', `${(mech.clvd * 100).toFixed(1)}%`]);
+        if (mech.varianceReduction !== null) metaItems.push(['Var. Reduction', `${mech.varianceReduction.toFixed(1)}%`]);
+        if (mech.polarityCount !== null) metaItems.push(['Polarities', `${Math.round(mech.polarityCount)}`]);
+        if (mech.misfit !== null) metaItems.push(['Misfit', `${mech.misfit.toFixed(2)}`]);
+        if (mech.agency) metaItems.push(['Agency', mech.agency]);
+
+        for (const [k, v] of metaItems) {
+          const wrap = document.createElement('div');
+          wrap.className = 'min-w-0';
+          const dt = document.createElement('dt');
+          dt.className = 'text-[var(--muted-foreground)]';
+          dt.textContent = k;
+          const dd = document.createElement('dd');
+          dd.className = 'font-mono tabular-nums text-[var(--foreground)] truncate';
+          dd.textContent = v;
+          wrap.append(dt, dd);
+          metaGrid.appendChild(wrap);
+        }
+
+        // Nodal planes clickable table
+        planeTableBody.textContent = '';
+        mech.planes.forEach((pl, i) => {
+          const tr = document.createElement('tr');
+          const active = i === state.planeIdx;
+          tr.className = active
+            ? 'bg-[var(--primary)]/15 text-[var(--foreground)] cursor-pointer border-b border-[var(--border)] last:border-b-0'
+            : 'text-[var(--muted-foreground)] hover:bg-[var(--content)] cursor-pointer border-b border-[var(--border)] last:border-b-0';
+          tr.addEventListener('click', () => selectPlane(i));
+
+          const c0 = document.createElement('td');
+          c0.className = 'py-1.5 pr-2 font-sans font-medium whitespace-nowrap';
+          c0.textContent = active ? `● NP${i + 1}` : `NP${i + 1}`;
+          const c1 = document.createElement('td'); c1.className = 'py-1.5 px-1 text-right'; c1.textContent = `${pl.strike.toFixed(1)}°`;
+          const c2 = document.createElement('td'); c2.className = 'py-1.5 px-1 text-right'; c2.textContent = `${pl.dip.toFixed(1)}°`;
+          const c3 = document.createElement('td'); c3.className = 'py-1.5 pl-1 text-right'; c3.textContent = fmtRake(pl.rake);
+          tr.append(c0, c1, c2, c3);
+          planeTableBody.appendChild(tr);
+        });
+        planeSenseNote.textContent = `${sense}: ${motion.hwDesc}. A point-source solution cannot tell which nodal plane actually ruptured.`;
+
+        // Principal axes table
+        axesTableBody.textContent = '';
+        for (const key of ['T', 'N', 'P']) {
+          const ax = mech.axes[key];
+          const tr = document.createElement('tr');
+          tr.className = 'border-b border-[var(--border)] last:border-b-0';
+          const c0 = document.createElement('td');
+          c0.className = 'py-1 pr-2 font-sans font-semibold text-[var(--foreground)]';
+          c0.textContent = key === 'T' ? 'T (tension)' : (key === 'P' ? 'P (pressure)' : 'N (null)');
+          const c1 = document.createElement('td'); c1.className = 'py-1 px-1 text-right'; c1.textContent = `${ax.az.toFixed(0)}°`;
+          const c2 = document.createElement('td'); c2.className = 'py-1 px-1 text-right'; c2.textContent = `${ax.pl.toFixed(0)}°`;
+          const c3 = document.createElement('td'); c3.className = 'py-1 pl-1 text-right text-[var(--muted-foreground)]';
+          c3.textContent = mech.syntheticDC ? (key === 'T' ? '+1.0' : (key === 'P' ? '−1.0' : '0.0')) : fmtSci(ax.len);
+          tr.append(c0, c1, c2, c3);
+          axesTableBody.appendChild(tr);
+        }
+
+        // Moment tensor 6-component grid
+        tensorUnitsLabel.textContent = mech.syntheticDC ? 'Normalized DC (r, θ, φ)' : 'r, θ, φ (N·m)';
+        tensorGrid.textContent = '';
+        const t = mech.tensorRtp;
+        const comps = [
+          ['Mrr', t.mrr], ['Mtt', t.mtt], ['Mpp', t.mpp],
+          ['Mrt', t.mrt], ['Mrp', t.mrp], ['Mtp', t.mtp],
+        ];
+        for (const [name, val] of comps) {
+          const box = document.createElement('div');
+          box.className = 'rounded border border-[var(--border)] bg-[var(--background)] px-2 py-1.5';
+          const lbl = document.createElement('div');
+          lbl.className = 'text-[var(--muted-foreground)]';
+          lbl.textContent = name;
+          const num = document.createElement('div');
+          num.className = 'text-[var(--foreground)] font-medium truncate';
+          num.textContent = fmtSci(val);
+          box.append(lbl, num);
+          tensorGrid.appendChild(box);
+        }
+      }
+
+      // ============================================================
+      // Load / Select Actions
+      // ============================================================
+      function loadXMLString(raw, sourceLabel = null) {
+        try {
+          const mechs = parseQuakeML(raw);
+          state.mechanisms = mechs;
+          state.mechIdx = 0;
+          state.planeIdx = 0;
+          state.slipProgress = prefersReduced ? 0.72 : 0.0;
+          state.holdTimer = 0;
+
+          // Populate multi-mechanism selector if >1 found
+          mechSelect.textContent = '';
+          if (mechs.length > 1) {
+            mechs.forEach((m, i) => {
+              const opt = document.createElement('option');
+              opt.value = String(i);
+              opt.textContent = m.label;
+              mechSelect.appendChild(opt);
+            });
+            mechSelect.classList.remove('hidden');
+          } else {
+            mechSelect.classList.add('hidden');
+          }
+
+          const ideal = idealCameraForPlane(mechs[0].planes[0]);
+          state.yaw = state.targetYaw = ideal.yaw;
+          state.pitch = state.targetPitch = ideal.pitch;
+          state.zoom = 1.0;
+
+          np1Btn.setAttribute('aria-pressed', 'true');
+          np2Btn.setAttribute('aria-pressed', 'false');
+          parseError.classList.add('hidden');
+          parseStatus.textContent = `Loaded: ${sourceLabel || mechs[0].id}`;
+          parseStatus.className = 'text-xs px-2 py-1 rounded border border-[var(--border)] font-medium text-[var(--success)]';
+          parseNote.textContent = mechs.length > 1
+            ? `${mechs.length} solutions found in XML.`
+            : (mechs[0].syntheticDC ? 'Derived pure double-couple beachball from nodal planes.' : 'Parsed 6-component moment tensor.');
+
+          bbCacheKey = '';
+          renderInspector();
+          updateProgressUI();
+          drawScene();
+          drawBeachball();
+        } catch (err) {
+          parseError.textContent = err.message || 'Unable to parse XML.';
+          parseError.classList.remove('hidden');
+          parseStatus.textContent = 'Parse error';
+          parseStatus.className = 'text-xs px-2 py-1 rounded border border-[var(--error)]/50 font-medium text-[var(--error)]';
+          parseNote.textContent = '';
+        }
+      }
+
+      function selectPlane(idx) {
+        if (!curMech()) return;
+        state.planeIdx = idx;
+        np1Btn.setAttribute('aria-pressed', String(idx === 0));
+        np2Btn.setAttribute('aria-pressed', String(idx === 1));
+        const ideal = idealCameraForPlane(curPlane());
+        state.targetYaw = ideal.yaw;
+        state.targetPitch = ideal.pitch;
+        renderInspector();
+        drawScene();
+        drawBeachball();
+      }
+
+      function setPlaying(next) {
+        state.playing = next;
+        playBtn.setAttribute('aria-pressed', String(next));
+        playBtn.setAttribute('aria-label', next ? 'Pause animation' : 'Play animation');
+        playLabel.textContent = next ? 'Pause' : 'Play';
+        playIcon.innerHTML = next
+          ? '<rect x="3" y="2.5" width="3.5" height="11" rx="0.8"></rect><rect x="9.5" y="2.5" width="3.5" height="11" rx="0.8"></rect>'
+          : '<path d="M4 2.5l9.5 5.5L4 13.5z"></path>';
+      }
+
+      function updateProgressUI() {
+        const pct = Math.round(state.slipProgress * 100);
+        slipSlider.value = String((state.slipProgress * 100).toFixed(1));
+        progressReadout.textContent = `${pct}%`;
+      }
+
+      // ============================================================
+      // Event Listeners
+      // ============================================================
+      playBtn.addEventListener('click', () => {
+        if (!state.playing && state.slipProgress >= 0.995) {
+          state.slipProgress = 0;
+          state.holdTimer = 0;
+        }
+        setPlaying(!state.playing);
+      });
+      np1Btn.addEventListener('click', () => selectPlane(0));
+      np2Btn.addEventListener('click', () => selectPlane(1));
+      mechSelect.addEventListener('change', () => {
+        state.mechIdx = Number(mechSelect.value) || 0;
+        state.planeIdx = 0;
+        np1Btn.setAttribute('aria-pressed', 'true');
+        np2Btn.setAttribute('aria-pressed', 'false');
+        const ideal = idealCameraForPlane(curPlane());
+        state.targetYaw = ideal.yaw;
+        state.targetPitch = ideal.pitch;
+        bbCacheKey = '';
+        renderInspector();
+        drawScene();
+        drawBeachball();
+      });
+      slipSlider.addEventListener('input', () => {
+        state.slipProgress = Number(slipSlider.value) / 100;
+        state.holdTimer = 0;
+        updateProgressUI();
+        drawScene();
+      });
+      speedBtn.addEventListener('click', () => {
+        state.speed = speeds[(speeds.indexOf(state.speed) + 1) % speeds.length];
+        speedBtn.textContent = `${state.speed}×`;
+      });
+      axesBtn.addEventListener('click', () => {
+        state.showAxes = !state.showAxes;
+        axesBtn.setAttribute('aria-pressed', String(state.showAxes));
+        drawScene();
+      });
+      resetViewBtn.addEventListener('click', () => {
+        if (!curMech()) return;
+        const ideal = idealCameraForPlane(curPlane());
+        state.targetYaw = ideal.yaw;
+        state.targetPitch = ideal.pitch;
+        state.zoom = 1.0;
+      });
+
+      parseBtn.addEventListener('click', () => loadXMLString(xmlInput.value));
+      clearBtn.addEventListener('click', () => {
+        xmlInput.value = '';
+        xmlInput.focus();
+      });
+      presetMtBtn.addEventListener('click', () => {
+        xmlInput.value = PRESET_MT_XML;
+        loadXMLString(PRESET_MT_XML, 'us7000u727');
+      });
+      presetFmBtn.addEventListener('click', () => {
+        xmlInput.value = PRESET_FM_XML;
+        loadXMLString(PRESET_FM_XML, 'nc75480661');
+      });
+
+      function handleFile(file) {
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const text = String(reader.result || '');
+          xmlInput.value = text;
+          loadXMLString(text, file.name);
+        };
+        reader.onerror = () => {
+          parseError.textContent = `Could not read file: ${file.name}`;
+          parseError.classList.remove('hidden');
+        };
+        reader.readAsText(file);
+      }
+
+      fileInput.addEventListener('change', () => {
+        if (fileInput.files && fileInput.files[0]) handleFile(fileInput.files[0]);
+        fileInput.value = '';
+      });
+
+      ['dragenter', 'dragover'].forEach(ev => {
+        dropZone.addEventListener(ev, (e) => {
+          e.preventDefault();
+          dropZone.classList.add('drop-active');
+        });
+      });
+      ['dragleave', 'drop'].forEach(ev => {
+        dropZone.addEventListener(ev, (e) => {
+          e.preventDefault();
+          dropZone.classList.remove('drop-active');
+        });
+      });
+      dropZone.addEventListener('drop', (e) => {
+        const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (f) handleFile(f);
+      });
+
+      // Drag-to-orbit & scroll-to-zoom on 3D canvas
+      sceneCanvas.addEventListener('pointerdown', (e) => {
+        state.dragging = true;
+        state.lastX = e.clientX;
+        state.lastY = e.clientY;
+        sceneCanvas.setPointerCapture(e.pointerId);
+      });
+      sceneCanvas.addEventListener('pointermove', (e) => {
+        if (!state.dragging) return;
+        const dx = e.clientX - state.lastX;
+        const dy = e.clientY - state.lastY;
+        state.lastX = e.clientX;
+        state.lastY = e.clientY;
+        state.targetYaw += dx * 0.0085;
+        state.targetPitch = clamp(state.targetPitch + dy * 0.0075, -1.35, 1.35);
+        state.yaw = state.targetYaw;
+        state.pitch = state.targetPitch;
+        drawScene();
+      });
+      const endDrag = (e) => {
+        state.dragging = false;
+        try { sceneCanvas.releasePointerCapture(e.pointerId); } catch (_) {}
+      };
+      sceneCanvas.addEventListener('pointerup', endDrag);
+      sceneCanvas.addEventListener('pointercancel', endDrag);
+      sceneCanvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        state.zoom = clamp(state.zoom * (e.deltaY > 0 ? 0.92 : 1.08), 0.65, 1.65);
+        drawScene();
+      }, { passive: false });
+
+      // Constant-speed animation loop
+      let lastTS = performance.now();
+      function tick(now) {
+        const dt = Math.min(0.05, (now - lastTS) / 1000);
+        lastTS = now;
+
+        if (!state.dragging) {
+          state.yaw += (state.targetYaw - state.yaw) * Math.min(1, dt * 7);
+          state.pitch += (state.targetPitch - state.pitch) * Math.min(1, dt * 7);
+        }
+
+        if (state.playing && curMech()) {
+          if (state.slipProgress < 1.0) {
+            state.slipProgress = Math.min(1.0, state.slipProgress + (dt * state.speed) / SLIP_DURATION);
+          } else {
+            state.holdTimer += dt;
+            if (state.holdTimer >= HOLD_DURATION) {
+              state.slipProgress = 0.0;
+              state.holdTimer = 0.0;
+            }
+          }
+          updateProgressUI();
+        }
+
+        drawScene();
+        requestAnimationFrame(tick);
+      }
+
+      // Theme state (defaults to dark mode; toggle persists when storage allows)
+      function applyTheme(mode, persist = true) {
+        const next = mode === 'light' ? 'light' : 'dark';
+        const root = document.documentElement;
+        root.setAttribute('data-theme', next);
+        root.classList.toggle('light', next === 'light');
+        root.classList.toggle('dark', next === 'dark');
+
+        const isDark = next === 'dark';
+        themeToggleBtn.setAttribute('aria-pressed', String(isDark));
+        themeToggleBtn.setAttribute('aria-label', isDark ? 'Switch to light mode' : 'Switch to dark mode');
+        themeLabel.textContent = isDark ? 'Dark' : 'Light';
+        themeIcon.innerHTML = isDark
+          ? '<path d="M13.5 9.8A5.5 5.5 0 0 1 6.2 2.5a5.5 5.5 0 1 0 7.3 7.3z"></path>'
+          : '<circle cx="8" cy="8" r="3"></circle><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"></path>';
+
+        if (persist) {
+          try { localStorage.setItem('usgs_animator_theme', next); } catch (_) {}
+        }
+
+        updateThemeColors();
+        bbCacheKey = '';
+        if (curMech()) {
+          drawScene();
+          drawBeachball();
+        }
+      }
+
+      themeToggleBtn.addEventListener('click', () => {
+        const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+        applyTheme(cur === 'dark' ? 'light' : 'dark', true);
+      });
+
+      // Live theme & resize handling
+      let savedTheme = 'dark';
+      try {
+        const stored = localStorage.getItem('usgs_animator_theme');
+        if (stored === 'light' || stored === 'dark') savedTheme = stored;
+      } catch (_) {}
+      applyTheme(savedTheme, false);
+      setPlaying(state.playing);
+      xmlInput.value = PRESET_MT_XML;
+      loadXMLString(PRESET_MT_XML, 'us7000u727');
+
+      window.addEventListener('resize', () => {
+        bbCacheKey = '';
+        drawScene();
+        drawBeachball();
+      });
+
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>
